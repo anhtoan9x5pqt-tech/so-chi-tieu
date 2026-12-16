@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Automated Tests — Sổ Chi Tiêu & Lịch Âm-Dương</title>
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 20px; background: #0f172a; color: #f1f5f9; }
+    .pass { color: #34d399; }
+    .fail { color: #fb7185; font-weight: bold; }
+    pre { background: #1e293b; padding: 12px; border-radius: 8px; overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <h1>Automated Unit Test Suite</h1>
+  <div id="summary">Running...</div>
+  <ul id="results"></ul>
+
+  <script type="module">
+    import { parseAmountInput, formatVND, generateICS } from '../js/utils.js';
+    import { solarToLunar, lunarToSolar, matchEventOnDate, getOccurrencesInRange } from '../js/lunar.js';
+    import { Store } from '../js/store.js';
+
+    class MemoryStorage {
+      constructor() { this.map = new Map(); }
+      getItem(k) { return this.map.has(k) ? this.map.get(k) : null; }
+      setItem(k, v) { this.map.set(k, String(v)); }
+      removeItem(k) { this.map.delete(k); }
+    }
+
+    const results = [];
+    function test(name, fn) {
+      try {
+        fn();
+        results.push({ name, ok: true });
+      } catch (err) {
+        results.push({ name, ok: false, error: err.message });
+      }
+    }
+    function assertEq(actual, expected, msg = '') {
+      const a = JSON.stringify(actual);
+      const e = JSON.stringify(expected);
+      if (a !== e) throw new Error(`${msg} Expected ${e}, got ${a}`);
+    }
+    function assert(cond, msg = 'Assertion failed') {
+      if (!cond) throw new Error(msg);
+    }
+
+    // 1. Vietnamese Shorthand Amount Parser
+    test('parseAmountInput handles Vietnamese shorthands & invalid inputs', () => {
+      assertEq(parseAmountInput('50k'), 50000);
+      assertEq(parseAmountInput('50.5k'), 50500);
+      assertEq(parseAmountInput('1.5tr'), 1500000);
+      assertEq(parseAmountInput('1,5tr'), 1500000);
+      assertEq(parseAmountInput('2.25m'), 2250000);
+      assertEq(parseAmountInput('125.000'), 125000);
+      assertEq(parseAmountInput('500đ'), 500);
+      assertEq(parseAmountInput('-50k'), 0);
+      assertEq(parseAmountInput('abc'), 0);
+      assertEq(parseAmountInput(''), 0);
+    });
+
+    // 2. Vietnamese Lunar Calendar (UTC+7) — 12+ milestones
+    test('solarToLunar matches 12 Vietnamese Lunar milestones (Tet 2024-2028, leap months, 2026-12-16)', () => {
+      const cases = [
+        [[10, 2, 2024], [1, 1, 2024, false, 'Giáp Thìn']],
+        [[29, 1, 2025], [1, 1, 2025, false, 'Ất Tỵ']],
+        [[17, 2, 2026], [1, 1, 2026, false, 'Bính Ngọ']],
+        [[6, 2, 2027], [1, 1, 2027, false, 'Đinh Mùi']],
+        [[26, 1, 2028], [1, 1, 2028, false, 'Mậu Thân']],
+        [[16, 12, 2026], [8, 11, 2026, false, 'Bính Ngọ']],
+        // Leap month 2 in 2023 (starts 2023-03-22)
+        [[22, 3, 2023], [1, 2, 2023, true, 'Quý Mão']],
+        // Leap month 6 in 2025 (starts 2025-07-25)
+        [[25, 7, 2025], [1, 6, 2025, true, 'Ất Tỵ']],
+        // Mid-Autumn Festival 2026: 15/8 Lunar = 25/9/2026 Solar
+        [[25, 9, 2026], [15, 8, 2026, false, 'Bính Ngọ']],
+        // Hung Kings 2026: 10/3 Lunar = 26/4/2026 Solar
+        [[26, 4, 2026], [10, 3, 2026, false, 'Bính Ngọ']],
+      ];
+      for (const [[dd, mm, yy], [ld, lm, ly, leap, canchi]] of cases) {
+        const l = solarToLunar(dd, mm, yy);
+        assertEq([l.day, l.month, l.year, l.isLeap, l.yearCanChi], [ld, lm, ly, leap, canchi], `Date ${dd}/${mm}/${yy}`);
+      }
+    });
+
+    // 3. Day 30 clamped to 29 in short lunar months (Chạp 2024 / Ất Tỵ Eve = 28/01/2025 is 29/12/2024!)
+    test('Day 30 lunar event clamps to day 29 in 29-day short lunar month (Giao thừa 2025)', () => {
+      // 2025-01-28 is 29/12/2024 (29-day Chạp, no 30 Tết in Jan 2025)
+      const giaoThua = { id: 'gt', title: 'Giao thừa', kind: 'holiday', calendarType: 'lunar', day: 30, month: 12, repeat: 'yearly_lunar' };
+      const match = matchEventOnDate(giaoThua, '2025-01-28');
+      assert(match !== null && match.clampedFrom30 === true, 'Expected day 30 to clamp onto 2025-01-28');
+      const conv = lunarToSolar(30, 12, 2024, false);
+      assertEq(conv.iso, '2025-01-28');
+      assertEq(conv.clampedFrom30, true);
+    });
+
+    // 4. Leap month deduplication for annual lunar anniversary
+    test('Annual lunar anniversary fires only once (regular month) during a leap-month year', () => {
+      const ev = { id: 'g1', title: 'Giỗ cụ', kind: 'anniversary', calendarType: 'lunar', day: 10, month: 6, repeat: 'yearly_lunar' };
+      const occs = getOccurrencesInRange([ev], '2025-06-01', '2025-09-01', { includeDefaultHolidays: false });
+      assertEq(occs.length, 1, 'Should match only regular month 6, not leap month 6');
+      assertEq(occs[0].lunar.isLeap, false);
+    });
+
+    // 5. Event-Expense Checklist Sync & Year-over-Year History ("Năm ngoái đã chi gì?")
+    test('Event checklist links to actual expense and exposes last-year history', () => {
+      const store = new Store(new MemoryStorage());
+      const ev = store.addCalendarEvent({
+        title: 'Giỗ ông nội',
+        kind: 'anniversary',
+        calendarType: 'lunar',
+        day: 11,
+        month: 11,
+        repeat: 'yearly_lunar',
+        checklist: [
+          { label: 'Hoa quả', estimatedAmount: 300000 },
+          { label: 'Thịt nấu cỗ', estimatedAmount: 1500000 },
+        ],
+      });
+      const item1 = ev.checklist[0];
+      // Log 2025 actual expense
+      store.addTransaction({ type: 'expense', amount: 350000, categoryId: 'cat_ceremony', date: '2025-12-30', note: 'Hoa quả 2025', eventId: ev.id, eventOccurrenceKey: '2025', checklistItemId: item1.id });
+      // Log 2026 actual expense for item 1
+      store.addTransaction({ type: 'expense', amount: 320000, categoryId: 'cat_ceremony', date: '2026-12-19', note: 'Hoa quả 2026', eventId: ev.id, eventOccurrenceKey: '2026', checklistItemId: item1.id });
+
+      const stats = store.getEventOccurrenceStats(ev, '2026');
+      assertEq(stats.estimatedTotal, 1800000);
+      assertEq(stats.actualTotal, 320000);
+      assertEq(stats.remainingEstimate, 1500000);
+      assertEq(stats.itemStatus[0].checked, true);
+      assertEq(stats.itemStatus[1].checked, false);
+      assert(stats.previousYear !== null, 'Previous year history should exist');
+      assertEq(stats.previousYear.total, 350000);
+    });
+
+    // 6. Debt & Savings Accounting Rules (excludeFromBudget + Available Balance + Cascade Delete)
+    test('Debt & Savings adjust Available Balance, exclude from Monthly Budget, and cascade delete', () => {
+      const store = new Store(new MemoryStorage());
+      store.addTransaction({ type: 'income', amount: 10000000, categoryId: 'cat_salary', date: '2026-12-01' });
+      store.addTransaction({ type: 'expense', amount: 2000000, categoryId: 'cat_food', date: '2026-12-05' });
+      store.setMonthlyBudget('2026-12', 5000000, true);
+
+      // Deposit 3tr into savings jar
+      const goal = store.addSavingsGoal({ name: 'Quỹ Tết', targetAmount: 10000000 });
+      const entry = store.adjustSavingsGoal(goal.id, { delta: 3000000, date: '2026-12-10', syncTransaction: true });
+
+      const bal = store.getBalances();
+      assertEq(bal.availableBalance, 5000000, 'Available balance reduced by 3tr savings transfer');
+      assertEq(bal.savingsTotal, 3000000);
+      assertEq(bal.totalNetWorth, 8000000, 'Net worth stays 8tr');
+
+      const summary = store.getMonthSummary('2026-12');
+      assertEq(summary.expense, 2000000, 'Monthly consumption expense excludes 3tr savings deposit');
+      assertEq(summary.budgetPercent, 40, 'Budget percent is 40%, not 100%');
+
+      // Cascade delete savings history entry restores available balance
+      store.deleteSavingsHistory(goal.id, entry.id);
+      assertEq(store.getBalances().availableBalance, 8000000);
+
+      // Debt lend & partial payment + delete cascade
+      const debt = store.addDebt({ direction: 'lent', person: 'An', amount: 1000000, date: '2026-12-11', syncTransaction: true });
+      assertEq(store.getBalances().availableBalance, 7000000);
+      assertEq(store.getMonthSummary('2026-12').expense, 2000000, 'Lending excluded from spending budget');
+      store.recordDebtPayment(debt.id, { amount: 400000, date: '2026-12-12', syncTransaction: true });
+      assertEq(store.getBalances().availableBalance, 7400000);
+      store.deleteDebt(debt.id);
+      assertEq(store.getBalances().availableBalance, 8000000, 'Cascade delete removes all debt linked txs');
+    });
+
+    // 7. Recurring Deduplication
+    test('Recurring processor creates auto transaction once per period (no duplicates)', () => {
+      const store = new Store(new MemoryStorage());
+      store.addRecurring({ title: 'Tiền nhà', type: 'expense', amount: 3000000, categoryId: 'cat_bills', frequency: 'monthly', dayOfMonth: 5, mode: 'auto' });
+      const r1 = store.processRecurringDue('2026-12-16');
+      const r2 = store.processRecurringDue('2026-12-16');
+      assertEq(r1.autoCreated, 1);
+      assertEq(r2.autoCreated, 0);
+      assertEq(store.state.transactions.length, 1);
+    });
+
+    // 8. CSV Export UTF-8 BOM + Proper Quoting & JSON Restore
+    test('CSV export starts with UTF-8 BOM, includes Lunar Date, escapes commas/quotes; JSON restore validates', () => {
+      const store = new Store(new MemoryStorage());
+      store.addTransaction({ type: 'expense', amount: 55000, categoryId: 'cat_food', date: '2026-12-16', note: 'Phở "đặc biệt", thêm quẩy' });
+      const csv = store.exportCSV('2026-12');
+      assert(csv.startsWith('\uFEFF'), 'Must begin with UTF-8 BOM');
+      assert(csv.includes('08/11 ÂL'), 'Must include Lunar Date column');
+      assert(csv.includes('"Phở ""đặc biệt"", thêm quẩy"'), 'Must escape CSV quotes and commas');
+
+      const backup = store.exportJSON();
+      const store2 = new Store(new MemoryStorage());
+      const bad = store2.restoreJSON('{"bad":true}');
+      assertEq(bad.ok, false);
+      const good = store2.restoreJSON(backup);
+      assertEq(good.ok, true);
+      assertEq(store2.state.transactions.length, 1);
+    });
+
+    // 9. Sample Data Loader + ICS generation
+    test('Sample data populates relative fixtures and ICS generates valid VEVENT', () => {
+      const store = new Store(new MemoryStorage());
+      store.loadSampleData('2026-12-16');
+      assert(store.state.transactions.length >= 10);
+      assert(store.state.calendarEvents.length >= 3);
+      const ics = generateICS('Giỗ ông nội', '2026-12-19', 'Nhà bác cả', 3);
+      assert(ics.includes('BEGIN:VEVENT') && ics.includes('DTSTART;VALUE=DATE:20261219') && ics.includes('TRIGGER:-P3DT0H0M0S'));
+    });
+
+    // Render results
+    const passed = results.filter((r) => r.ok).length;
+    const failed = results.length - passed;
+    document.getElementById('summary').innerHTML =
+      `<strong class="${failed === 0 ? 'pass' : 'fail'}" id="test-status" data-passed="${passed}" data-failed="${failed}">${passed}/${results.length} PASSED (${failed} FAILED)</strong>`;
+    document.getElementById('results').innerHTML = results
+      .map((r) => `<li class="${r.ok ? 'pass' : 'fail'}">${r.ok ? 'PASS' : 'FAIL'}: ${r.name}${r.error ? ` — ${r.error}` : ''}</li>`)
+      .join('');
+  </script>
+</body>
+</html>
