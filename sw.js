@@ -1,12 +1,14 @@
 // sw.js — Offline-first Service Worker for Sổ Chi Tiêu & Lịch Âm-Dương
 
-const CACHE_NAME = 'so-chi-tieu-v4';
+const CACHE_NAME = 'so-chi-tieu-v5';
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './css/styles.css',
+  './css/styles.css?v=1.2.2',
   './js/app.js',
+  './js/app.js?v=1.2.2',
   './js/utils.js',
   './js/icons.js',
   './js/lunar.js',
@@ -24,7 +26,18 @@ const ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        Promise.all(
+          ASSETS.map((url) =>
+            fetch(new Request(url, { cache: 'reload' }))
+              .then((res) => (res.ok ? cache.put(url, res) : null))
+              .catch(() => null)
+          )
+        )
+      )
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -39,9 +52,12 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
-  // Network-first when online so updates appear immediately; instant cache fallback offline
+  const reqUrl = new URL(event.request.url);
+  if (reqUrl.origin !== self.location.origin) return;
+
+  // Revalidate with server immediately (bypasses GitHub Pages 10-min max-age HTTP cache); instant cache fallback offline
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-cache' })
       .then((response) => {
         if (response && response.status === 200 && response.type === 'basic') {
           const copy = response.clone();

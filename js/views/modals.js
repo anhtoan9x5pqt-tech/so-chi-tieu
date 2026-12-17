@@ -643,8 +643,8 @@ function renderSettingsModal(ctx) {
       <div class="event-card">
         <div class="row-between">
           <div>
-            <div style="font-weight:700;font-size:13.5px">Phiên bản ứng dụng: v1.2.1</div>
-            <div class="muted">Quét hóa đơn AI tự chuyển model khi quá tải</div>
+            <div style="font-weight:700;font-size:13.5px">Phiên bản ứng dụng: v1.2.2</div>
+            <div class="muted">Quét hóa đơn AI tự chuyển model • Cập nhật tức thì</div>
           </div>
           <button class="btn xs primary" data-action="check-app-update">🔄 Cập nhật</button>
         </div>

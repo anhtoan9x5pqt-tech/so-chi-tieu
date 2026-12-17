@@ -29,7 +29,7 @@ import {
   buildTransactionsFromScan,
 } from './receipt.js';
 
-export const APP_VERSION = '1.2.1';
+export const APP_VERSION = '1.2.2';
 
 const store = new Store();
 const today = todayISO();
@@ -1091,20 +1091,19 @@ if ('serviceWorker' in navigator) {
 }
 
 async function forceCheckAppUpdate() {
-  showToast('Đang kiểm tra bản cập nhật mới...');
+  showToast('Đang tải phiên bản mới nhất...');
   try {
-    if ('serviceWorker' in navigator) {
-      const regs = await navigator.serviceWorker.getRegistrations();
-      for (const r of regs) await r.update();
-    }
     if ('caches' in window) {
       const keys = await caches.keys();
       await Promise.all(keys.map((k) => caches.delete(k)));
     }
-    window.location.reload();
-  } catch {
-    window.location.reload();
-  }
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister()));
+    }
+  } catch {}
+  // Bust iOS Safari's 10-minute GitHub Pages HTTP disk cache immediately
+  window.location.replace(`${window.location.pathname}?v=${Date.now()}`);
 }
 
 // Boot
