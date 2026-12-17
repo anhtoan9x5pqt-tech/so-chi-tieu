@@ -590,7 +590,7 @@ function renderSettingsModal(ctx) {
                   <span>${c.icon} <strong>${escapeHTML(c.name)}</strong> <span class="muted">(${c.type === 'income' ? 'Thu' : 'Chi'})</span></span>
                   ${
                     c.id !== 'cat_exp_other' && c.id !== 'cat_inc_other'
-                      ? `<button class="icon-btn ghost" style="width:26px;height:26px" data-action="delete-category" data-id="${escapeHTML(c.id)}">${icon('trash', 13)}</button>`
+                      ? `<button class="icon-btn ghost" data-action="delete-category" data-id="${escapeHTML(c.id)}">${icon('trash', 17)}</button>`
                       : ''
                   }
                 </div>
@@ -643,8 +643,8 @@ function renderSettingsModal(ctx) {
       <div class="event-card">
         <div class="row-between">
           <div>
-            <div style="font-weight:700;font-size:13.5px">Phiên bản ứng dụng: v1.2.2</div>
-            <div class="muted">Quét hóa đơn AI tự chuyển model • Cập nhật tức thì</div>
+            <div style="font-weight:700;font-size:14.5px">Phiên bản ứng dụng: v1.3.0</div>
+            <div class="muted">Giao diện lớn dễ bấm 44px+ • Quét hóa đơn AI</div>
           </div>
           <button class="btn xs primary" data-action="check-app-update">🔄 Cập nhật</button>
         </div>
@@ -805,7 +805,7 @@ function renderScanReceiptModal(ctx, modal) {
                 <div class="scan-item-top">
                   <input type="checkbox" data-scan-item-check="${idx}" ${item.checked ? 'checked' : ''} />
                   <input type="text" class="input scan-item-input" style="flex:1" data-scan-item-name="${idx}" value="${escapeHTML(item.name)}" placeholder="Tên món" />
-                  <button type="button" class="icon-btn ghost" style="width:28px;height:28px" data-action="scan-del-item" data-idx="${idx}" title="Xóa dòng">${icon('x', 14)}</button>
+                  <button type="button" class="icon-btn ghost" data-action="scan-del-item" data-idx="${idx}" title="Xóa dòng">${icon('x', 18)}</button>
                 </div>
                 <div class="form-row">
                   <input type="text" class="input scan-item-input num" data-scan-item-amount="${idx}" value="${item.amount}" placeholder="Số tiền (50k)" />

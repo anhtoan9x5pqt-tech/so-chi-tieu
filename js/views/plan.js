@@ -164,7 +164,7 @@ function renderRecurringTab(store, ui) {
                   <span class="tx-amount num ${r.type}">${r.type === 'income' ? '+' : '-'}${formatVND(r.amount, { compact: true })}</span>
                   <div class="row-gap" style="gap:4px">
                     <button class="btn xs soft" data-action="toggle-rec" data-id="${escapeHTML(r.id)}">${r.active ? 'Tắt' : 'Bật'}</button>
-                    <button class="icon-btn ghost" style="width:26px;height:26px" data-action="delete-rec" data-id="${escapeHTML(r.id)}">${icon('trash', 14)}</button>
+                    <button class="icon-btn ghost" data-action="delete-rec" data-id="${escapeHTML(r.id)}">${icon('trash', 18)}</button>
                   </div>
                 </div>
               </div>
@@ -245,7 +245,7 @@ function renderDebtsSavingsTab(store) {
                         ? `<button class="btn xs primary" data-action="open-debt-pay" data-id="${escapeHTML(d.id)}">Trả / Tất toán</button>`
                         : ''
                     }
-                    <button class="icon-btn ghost" style="width:28px;height:28px" data-action="delete-debt" data-id="${escapeHTML(d.id)}">${icon('trash', 14)}</button>
+                    <button class="icon-btn ghost" data-action="delete-debt" data-id="${escapeHTML(d.id)}">${icon('trash', 18)}</button>
                   </div>
                 </div>
               </div>
@@ -280,7 +280,7 @@ function renderDebtsSavingsTab(store) {
                       <div class="muted num">${formatVND(g.currentAmount)} / ${formatVND(g.targetAmount)} (${pct}%)</div>
                     </div>
                   </div>
-                  <button class="icon-btn ghost" style="width:28px;height:28px" data-action="delete-goal" data-id="${escapeHTML(g.id)}">${icon('trash', 14)}</button>
+                  <button class="icon-btn ghost" data-action="delete-goal" data-id="${escapeHTML(g.id)}">${icon('trash', 18)}</button>
                 </div>
                 <div class="progress-track" style="height:8px">
                   <div class="progress-fill" style="width:${pct}%;background:${escapeHTML(g.color)}"></div>

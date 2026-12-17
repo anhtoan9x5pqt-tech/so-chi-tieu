@@ -29,7 +29,7 @@ import {
   buildTransactionsFromScan,
 } from './receipt.js';
 
-export const APP_VERSION = '1.2.2';
+export const APP_VERSION = '1.3.0';
 
 const store = new Store();
 const today = todayISO();
@@ -118,13 +118,13 @@ function renderHeader() {
       ${leftHTML}
       <div class="header-actions">
         <button class="icon-btn" data-action="open-scan-receipt" title="Chụp / Quét hóa đơn AI">
-          ${icon('camera', 18)}
+          ${icon('camera', 21)}
         </button>
         <button class="icon-btn" data-action="toggle-theme" title="Chuyển chế độ Sáng / Tối">
-          ${icon(isDark ? 'sun' : 'moon', 18)}
+          ${icon(isDark ? 'sun' : 'moon', 21)}
         </button>
         <button class="icon-btn" data-action="open-settings" title="Cài đặt & Dữ liệu">
-          ${icon('settings', 18)}
+          ${icon('settings', 21)}
         </button>
       </div>
     </header>
@@ -135,21 +135,21 @@ function renderBottomNav() {
   return `
     <nav class="bottom-nav" aria-label="Điều hướng chính">
       <button class="nav-item ${ui.tab === 'home' ? 'active' : ''}" data-action="nav" data-tab="home">
-        ${icon('home', 21)}<span>Tổng quan</span>
+        ${icon('home', 24)}<span>Tổng quan</span>
       </button>
       <button class="nav-item ${ui.tab === 'calendar' ? 'active' : ''}" data-action="nav" data-tab="calendar">
-        ${icon('calendar', 21)}<span>Lịch</span>
+        ${icon('calendar', 24)}<span>Lịch</span>
       </button>
       <div class="nav-fab-slot">
         <button class="fab-btn" data-action="open-add-tx" aria-label="Ghi nhanh Thu / Chi">
-          ${icon('plus', 26)}
+          ${icon('plus', 29)}
         </button>
       </div>
       <button class="nav-item ${ui.tab === 'reports' ? 'active' : ''}" data-action="nav" data-tab="reports">
-        ${icon('chart', 21)}<span>Báo cáo</span>
+        ${icon('chart', 24)}<span>Báo cáo</span>
       </button>
       <button class="nav-item ${ui.tab === 'plan' ? 'active' : ''}" data-action="nav" data-tab="plan">
-        ${icon('plan', 21)}<span>Kế hoạch</span>
+        ${icon('plan', 24)}<span>Kế hoạch</span>
       </button>
     </nav>
   `;

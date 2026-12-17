@@ -288,7 +288,7 @@ function renderEventCard(store, occ) {
                       data-occ-key="${escapeHTML(occ.occurrenceKey)}"
                       data-item-id="${escapeHTML(item.id)}"
                       data-date="${occ.iso}">Ghi</button>
-                    <button class="icon-btn ghost" style="width:26px;height:26px" data-action="del-checklist-item" data-event-id="${escapeHTML(ev.id)}" data-item-id="${escapeHTML(item.id)}" title="Xóa dòng">${icon('x', 14)}</button>
+                    <button class="icon-btn ghost" data-action="del-checklist-item" data-event-id="${escapeHTML(ev.id)}" data-item-id="${escapeHTML(item.id)}" title="Xóa dòng">${icon('x', 18)}</button>
                   </div>
                 </div>
               `;
@@ -354,9 +354,9 @@ function renderEventCard(store, occ) {
           ${ev.note ? `<div style="font-size:12.5px;margin-top:4px;color:var(--text-secondary)">${escapeHTML(ev.note)}</div>` : ''}
         </div>
         <div class="row-gap" style="gap:4px">
-          <button class="icon-btn ghost" data-action="export-event-ics" data-event-id="${escapeHTML(ev.id)}" data-date="${occ.iso}" title="Tải file .ics sang lịch điện thoại">${icon('download', 15)}</button>
-          <button class="icon-btn ghost" data-action="edit-event" data-id="${escapeHTML(ev.id)}" title="Sửa sự kiện">${icon('edit', 15)}</button>
-          <button class="icon-btn ghost" data-action="delete-event" data-id="${escapeHTML(ev.id)}" title="Xóa sự kiện">${icon('trash', 15)}</button>
+          <button class="icon-btn ghost" data-action="export-event-ics" data-event-id="${escapeHTML(ev.id)}" data-date="${occ.iso}" title="Tải file .ics sang lịch điện thoại">${icon('download', 19)}</button>
+          <button class="icon-btn ghost" data-action="edit-event" data-id="${escapeHTML(ev.id)}" title="Sửa sự kiện">${icon('edit', 19)}</button>
+          <button class="icon-btn ghost" data-action="delete-event" data-id="${escapeHTML(ev.id)}" title="Xóa sự kiện">${icon('trash', 19)}</button>
         </div>
       </div>
 
