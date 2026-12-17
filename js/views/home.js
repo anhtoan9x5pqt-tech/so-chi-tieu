@@ -101,7 +101,7 @@ export function renderHomeView(ctx) {
             `;
           })
           .join('')
-      : renderEmptyTransactions(state.transactions.length === 0, q || filterType !== 'all');
+      : renderEmptyTransactions(state.transactions, q || filterType !== 'all');
 
   return `
     <section class="hero-card">
@@ -283,7 +283,7 @@ function buildAlertsHTML(store, ui, today) {
   return `<section class="alerts-stack">${alerts.join('')}</section>`;
 }
 
-function renderEmptyTransactions(isBrandNew, hasFilter) {
+function renderEmptyTransactions(allTransactions, hasFilter) {
   if (hasFilter) {
     return `
       <div class="card empty-state">
@@ -293,14 +293,42 @@ function renderEmptyTransactions(isBrandNew, hasFilter) {
       </div>
     `;
   }
+  const isBrandNew = allTransactions.length === 0;
+  if (!isBrandNew) {
+    // Group existing transactions in OTHER months so user can jump there in 1 tap
+    const monthCounts = new Map();
+    for (const tx of allTransactions) {
+      const m = getMonthKey(tx.date);
+      monthCounts.set(m, (monthCounts.get(m) || 0) + 1);
+    }
+    const otherMonths = Array.from(monthCounts.entries())
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .slice(0, 6);
+
+    return `
+      <div class="card empty-state">
+        <div class="empty-icon">📅</div>
+        <h3 class="empty-title">Tháng này chưa có giao dịch</h3>
+        <p class="empty-desc">Bạn đang có <strong>${allTransactions.length} giao dịch</strong> ở tháng khác — bấm để xem ngay:</p>
+        <div class="chip-row" style="justify-content:center;margin-top:6px">
+          ${otherMonths
+            .map(([ym, cnt]) => {
+              const [y, m] = ym.split('-');
+              return `<button class="chip active" data-action="home-jump-month" data-ym="${escapeHTML(ym)}">Tháng ${Number(m)}/${y} (${cnt})</button>`;
+            })
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
   return `
     <div class="card empty-state">
       <div class="empty-icon">✨</div>
-      <h3 class="empty-title">${isBrandNew ? 'Sẵn sàng ghi chép chi tiêu!' : 'Tháng này chưa có giao dịch'}</h3>
+      <h3 class="empty-title">Sẵn sàng ghi chép chi tiêu!</h3>
       <p class="empty-desc">Bấm nút <strong>+</strong> ở giữa thanh dưới để ghi nhanh một khoản thu/chi trong 3 giây.</p>
       <div class="row-gap mt-8">
         <button class="btn primary sm" data-action="open-add-tx">+ Ghi khoản đầu tiên</button>
-        ${isBrandNew ? `<button class="btn soft sm" data-action="load-sample">Nạp dữ liệu mẫu</button>` : ''}
+        <button class="btn soft sm" data-action="load-sample">Nạp dữ liệu mẫu</button>
       </div>
     </div>
   `;

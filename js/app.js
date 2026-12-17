@@ -29,7 +29,7 @@ import {
   buildTransactionsFromScan,
 } from './receipt.js';
 
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.3.1';
 
 const store = new Store();
 const today = todayISO();
@@ -229,6 +229,14 @@ document.addEventListener('click', (e) => {
     case 'home-shift-month':
       ui.selectedMonth = shiftMonthKey(ui.selectedMonth, Number(target.dataset.delta));
       render();
+      break;
+
+    case 'home-jump-month':
+      if (target.dataset.ym) {
+        ui.selectedMonth = target.dataset.ym;
+        ui.tab = 'home';
+        render();
+      }
       break;
 
     case 'home-filter':
@@ -674,6 +682,13 @@ document.addEventListener('click', (e) => {
       }
       break;
 
+    case 'scan-use-today':
+      if (ui.modal?.type === 'scan-receipt' && ui.modal.scan) {
+        ui.modal.scan.date = todayISO();
+        render();
+      }
+      break;
+
     case 'scan-commit':
       if (ui.modal?.type === 'scan-receipt' && ui.modal.scan) {
         const mode = ui.modal.saveMode || 'group_category';
@@ -690,10 +705,14 @@ document.addEventListener('click', (e) => {
         for (const p of payloads) {
           store.addTransaction(p);
         }
+        // Automatically switch to the receipt's month so saved items are immediately visible
+        if (payloads[0]?.date) {
+          ui.selectedMonth = payloads[0].date.slice(0, 7);
+        }
         const totalSaved = payloads.reduce((s, p) => s + p.amount, 0);
         ui.modal = null;
         render();
-        showToast(`Đã thêm ${payloads.length} giao dịch (${formatVND(totalSaved)}) từ hóa đơn`);
+        showToast(`Đã thêm ${payloads.length} giao dịch (${formatVND(totalSaved)}) vào Tháng ${Number(ui.selectedMonth.slice(5))}/${ui.selectedMonth.slice(0, 4)}`);
       }
       break;
   }
@@ -823,6 +842,9 @@ document.addEventListener('submit', (e) => {
         checklistItemId: eventId ? checklistItemId : null,
       });
       showToast(`Đã lưu ${type === 'income' ? '+' : '-'}${formatVND(amount)}`);
+    }
+    if (date && ui.tab === 'home') {
+      ui.selectedMonth = date.slice(0, 7);
     }
     ui.modal = null;
     render();

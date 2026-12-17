@@ -643,8 +643,8 @@ function renderSettingsModal(ctx) {
       <div class="event-card">
         <div class="row-between">
           <div>
-            <div style="font-weight:700;font-size:14.5px">Phiên bản ứng dụng: v1.3.0</div>
-            <div class="muted">Giao diện lớn dễ bấm 44px+ • Quét hóa đơn AI</div>
+            <div style="font-weight:700;font-size:14.5px">Phiên bản ứng dụng: v1.3.1</div>
+            <div class="muted">Tự nhảy tháng khi lưu hóa đơn • Nút nhảy tháng có dữ liệu</div>
           </div>
           <button class="btn xs primary" data-action="check-app-update">🔄 Cập nhật</button>
         </div>
@@ -772,6 +772,17 @@ function renderScanReceiptModal(ctx, modal) {
       ${
         Math.abs(diff) >= 1000
           ? `<div class="scan-warn-pill num">⚠️ Tổng các mục đang chọn (${formatVND(selectedTotal)}) lệch ${formatVND(Math.abs(diff))} so với tổng in trên bill (${formatVND(scan.printedTotal)}). Bạn có thể sửa nhanh bên dưới.</div>`
+          : ''
+      }
+
+      ${
+        scan.date && scan.date.slice(0, 7) !== today.slice(0, 7)
+          ? `
+            <div class="scan-warn-pill row-between">
+              <span>📅 Hóa đơn ghi ngày <strong>${escapeHTML(scan.date)}</strong> (khác tháng hiện tại)</span>
+              <button type="button" class="btn xs soft" data-action="scan-use-today">Dùng hôm nay</button>
+            </div>
+          `
           : ''
       }
 

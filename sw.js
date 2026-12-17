@@ -1,14 +1,14 @@
 // sw.js — Offline-first Service Worker for Sổ Chi Tiêu & Lịch Âm-Dương
 
-const CACHE_NAME = 'so-chi-tieu-v6';
+const CACHE_NAME = 'so-chi-tieu-v7';
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './css/styles.css',
-  './css/styles.css?v=1.3.0',
+  './css/styles.css?v=1.3.1',
   './js/app.js',
-  './js/app.js?v=1.3.0',
+  './js/app.js?v=1.3.1',
   './js/utils.js',
   './js/icons.js',
   './js/lunar.js',
