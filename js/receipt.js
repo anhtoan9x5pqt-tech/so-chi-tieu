@@ -7,8 +7,14 @@ export const MODEL_STORAGE = 'so_chi_tieu_gemini_model_v1';
 export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
 export const SUPPORTED_GEMINI_MODELS = [
   { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (Chính xác nhất)' },
-  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Siêu nhanh)' },
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Siêu nhanh, ít quá tải)' },
+  { id: 'gemini-4-argon', label: 'Gemini 4 Argon (Dự phòng thông minh)' },
 ];
+
+export function getFallbackModelChain(primaryModel = DEFAULT_GEMINI_MODEL) {
+  const ordered = [primaryModel, 'gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-4-argon'];
+  return Array.from(new Set(ordered.filter((m) => SUPPORTED_GEMINI_MODELS.some((x) => x.id === m))));
+}
 
 export function getSavedApiKey(storage = window.localStorage) {
   try {
@@ -169,6 +175,7 @@ export async function scanReceiptWithGemini({
   categories,
   fallbackDate = todayISO(),
   fetchImpl = window.fetch.bind(window),
+  onStatus = null,
 }) {
   if (!apiKey || !apiKey.trim()) {
     throw new Error('Bạn chưa nhập Gemini API Key. Hãy dán API Key miễn phí trước khi quét.');
@@ -203,86 +210,110 @@ export async function scanReceiptWithGemini({
     '- Nếu là ảnh chụp chuyển khoản ngân hàng / MoMo không liệt kê món, tạo 1 mục duy nhất với nội dung chuyển khoản và total_amount.',
   ].join('\n');
 
-  const body = {
-    model,
-    store: false,
-    generation_config: {
-      thinking_level: 'low',
-    },
-    input: [
-      { type: 'text', text: prompt },
-      { type: 'image', mime_type: mimeType, data: base64 },
-    ],
-    response_format: {
-      type: 'text',
-      mime_type: 'application/json',
-      schema: {
-        type: 'object',
-        properties: {
-          merchant: { type: 'string' },
-          date: { type: 'string' },
-          transaction_type: { type: 'string', enum: ['expense', 'income'] },
-          total_amount: { type: 'number' },
-          items: {
-            type: 'array',
+  const modelChain = getFallbackModelChain(model);
+  let lastError = null;
+  let usedModel = modelChain[0];
+
+  for (let i = 0; i < modelChain.length; i++) {
+    const candidateModel = modelChain[i];
+    usedModel = candidateModel;
+    if (i > 0 && typeof onStatus === 'function') {
+      onStatus(`${modelChain[i - 1]} đang bận, tự động chuyển sang ${candidateModel}...`);
+    }
+
+    const body = {
+      model: candidateModel,
+      store: false,
+      generation_config: {
+        thinking_level: 'low',
+      },
+      input: [
+        { type: 'text', text: prompt },
+        { type: 'image', mime_type: mimeType, data: base64 },
+      ],
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            merchant: { type: 'string' },
+            date: { type: 'string' },
+            transaction_type: { type: 'string', enum: ['expense', 'income'] },
+            total_amount: { type: 'number' },
             items: {
-              type: 'object',
-              properties: {
-                name: { type: 'string' },
-                quantity: { type: 'number' },
-                amount: { type: 'number' },
-                category_id: { type: 'string' },
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  name: { type: 'string' },
+                  quantity: { type: 'number' },
+                  amount: { type: 'number' },
+                  category_id: { type: 'string' },
+                },
+                required: ['name', 'amount', 'category_id'],
               },
-              required: ['name', 'amount', 'category_id'],
             },
           },
+          required: ['merchant', 'date', 'total_amount', 'items'],
         },
-        required: ['merchant', 'date', 'total_amount', 'items'],
       },
-    },
-  };
+    };
 
-  const resp = await fetchImpl('https://generativelanguage.googleapis.com/v1/interactions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey.trim(),
-      'Api-Revision': '2026-05-20',
-    },
-    body: JSON.stringify(body),
-  });
+    const resp = await fetchImpl('https://generativelanguage.googleapis.com/v1/interactions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey.trim(),
+        'Api-Revision': '2026-05-20',
+      },
+      body: JSON.stringify(body),
+    });
 
-  if (!resp.ok) {
-    let detail = '';
+    if (!resp.ok) {
+      let detail = '';
+      try {
+        const errJson = await resp.json();
+        detail = errJson?.error?.message || '';
+      } catch {}
+      if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
+        throw new Error(`API Key không hợp lệ hoặc không có quyền truy cập (${resp.status}). ${detail}`);
+      }
+      // On temporary overload / rate limit (503, 429, 500, 504), automatically try the next model in chain
+      if ([429, 500, 502, 503, 504].includes(resp.status)) {
+        lastError = new Error(
+          resp.status === 503
+            ? `Máy chủ Gemini đang quá tải tạm thời (503). Bạn bấm "Thử quét lại" sau vài giây nhé.`
+            : resp.status === 429
+            ? 'Đã vượt hạn mức gọi miễn phí tạm thời (429). Vui lòng thử lại sau 1 phút.'
+            : `Lỗi kết nối Gemini AI (${resp.status}). ${detail}`
+        );
+        continue;
+      }
+      throw new Error(`Lỗi kết nối Gemini AI (${resp.status}). ${detail}`);
+    }
+
+    const data = await resp.json();
+    const rawText = extractInteractionText(data).trim();
+    if (!rawText) {
+      lastError = new Error('Gemini không trả về kết quả đọc hóa đơn. Vui lòng chụp rõ hơn và thử lại.');
+      continue;
+    }
+
+    const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    let parsed;
     try {
-      const errJson = await resp.json();
-      detail = errJson?.error?.message || '';
-    } catch {}
-    if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
-      throw new Error(`API Key không hợp lệ hoặc không có quyền truy cập (${resp.status}). ${detail}`);
+      parsed = JSON.parse(cleaned);
+    } catch {
+      throw new Error('Không thể phân tích dữ liệu hóa đơn trả về. Vui lòng thử chụp lại rõ nét hơn.');
     }
-    if (resp.status === 429) {
-      throw new Error('Đã vượt hạn mức gọi miễn phí tạm thời. Vui lòng thử lại sau 1 phút.');
-    }
-    throw new Error(`Lỗi kết nối Gemini AI (${resp.status}). ${detail}`);
+
+    const result = normalizeReceiptResult(parsed, categories, fallbackDate);
+    result.usedModel = usedModel;
+    return result;
   }
 
-  const data = await resp.json();
-  const rawText = extractInteractionText(data).trim();
-  if (!rawText) {
-    throw new Error('Gemini không trả về kết quả đọc hóa đơn. Vui lòng chụp rõ hơn và thử lại.');
-  }
-
-  // Strip optional code fences defensively
-  const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-  let parsed;
-  try {
-    parsed = JSON.parse(cleaned);
-  } catch {
-    throw new Error('Không thể phân tích dữ liệu hóa đơn trả về. Vui lòng thử chụp lại rõ nét hơn.');
-  }
-
-  return normalizeReceiptResult(parsed, categories, fallbackDate);
+  throw lastError || new Error('Không thể kết nối tới Gemini AI lúc này. Vui lòng thử lại sau vài giây.');
 }
 
 /**

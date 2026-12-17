@@ -29,7 +29,7 @@ import {
   buildTransactionsFromScan,
 } from './receipt.js';
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.2.1';
 
 const store = new Store();
 const today = todayISO();
@@ -638,6 +638,12 @@ document.addEventListener('click', (e) => {
       render();
       break;
 
+    case 'scan-retry-last':
+      if (ui.modal?.type === 'scan-receipt' && ui.modal.lastCompressed) {
+        runReceiptScan(ui.modal.lastCompressed);
+      }
+      break;
+
     case 'scan-mode':
       if (ui.modal?.type === 'scan-receipt') {
         ui.modal.saveMode = target.dataset.val;
@@ -986,13 +992,28 @@ document.addEventListener('submit', (e) => {
 async function handleReceiptFileSelected(file) {
   try {
     const compressed = await compressReceiptImage(file);
+    await runReceiptScan(compressed);
+  } catch (err) {
     ui.modal = {
       type: 'scan-receipt',
-      step: 'scanning',
-      previewUrl: compressed.previewUrl,
+      step: 'pick',
+      error: err?.message || 'Không thể đọc tệp ảnh hóa đơn. Vui lòng thử lại.',
     };
     render();
+  }
+}
 
+async function runReceiptScan(compressed) {
+  ui.modal = {
+    type: 'scan-receipt',
+    step: 'scanning',
+    previewUrl: compressed.previewUrl,
+    statusText: `Đang phân tích bằng ${getSavedModel()}...`,
+    lastCompressed: compressed,
+  };
+  render();
+
+  try {
     const scan = await scanReceiptWithGemini({
       apiKey: getSavedApiKey(),
       model: getSavedModel(),
@@ -1000,6 +1021,12 @@ async function handleReceiptFileSelected(file) {
       mimeType: compressed.mimeType,
       categories: store.state.categories,
       fallbackDate: todayISO(),
+      onStatus: (msg) => {
+        if (ui.modal?.type === 'scan-receipt' && ui.modal.step === 'scanning') {
+          ui.modal.statusText = msg;
+          render();
+        }
+      },
     });
 
     const distinctCats = new Set(scan.items.map((i) => i.categoryId)).size;
@@ -1009,6 +1036,7 @@ async function handleReceiptFileSelected(file) {
       type: 'scan-receipt',
       step: 'preview',
       previewUrl: compressed.previewUrl,
+      lastCompressed: compressed,
       scan,
       saveMode: defaultMode,
     };
@@ -1017,6 +1045,7 @@ async function handleReceiptFileSelected(file) {
     ui.modal = {
       type: 'scan-receipt',
       step: 'pick',
+      lastCompressed: compressed,
       error: err?.message || 'Không thể đọc hóa đơn. Vui lòng thử lại.',
     };
     render();

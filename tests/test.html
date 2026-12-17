@@ -324,6 +324,58 @@
       assertEq(res.items[0].amount, 55000);
     });
 
+    // 12. 503 Overload automatically falls back from gemini-4-hydrogen to gemini-3.5-flash-lite
+    test('scanReceiptWithGemini auto-falls back to gemini-3.5-flash-lite when primary returns 503', async () => {
+      const triedModels = [];
+      const fakeFetch = async (url, opts) => {
+        const body = JSON.parse(opts.body);
+        triedModels.push(body.model);
+        if (body.model === 'gemini-4-hydrogen') {
+          return {
+            ok: false,
+            status: 503,
+            json: async () => ({ error: { message: 'high demand' } }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            steps: [
+              {
+                type: 'model_output',
+                content: [
+                  {
+                    type: 'text',
+                    text: JSON.stringify({
+                      merchant: 'Circle K',
+                      date: '2026-12-17',
+                      transaction_type: 'expense',
+                      total_amount: 32000,
+                      items: [{ name: 'Nước suối & bánh mì', quantity: 1, amount: 32000, category_id: 'cat_food' }],
+                    }),
+                  },
+                ],
+              },
+            ],
+          }),
+        };
+      };
+      const res = await scanReceiptWithGemini({
+        apiKey: 'AQ.TestKey',
+        model: 'gemini-4-hydrogen',
+        base64: 'AAAA',
+        mimeType: 'image/jpeg',
+        categories: DEFAULT_CATEGORIES,
+        fallbackDate: '2026-12-17',
+        fetchImpl: fakeFetch,
+      });
+      assertEq(triedModels, ['gemini-4-hydrogen', 'gemini-3.5-flash-lite']);
+      assertEq(res.usedModel, 'gemini-3.5-flash-lite');
+      assertEq(res.merchant, 'Circle K');
+      assertEq(res.items[0].amount, 32000);
+    });
+
     // Render results after async tests settle
     await Promise.all(asyncTests);
     const passed = results.filter((r) => r.ok).length;

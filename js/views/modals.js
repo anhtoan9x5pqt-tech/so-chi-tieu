@@ -643,8 +643,8 @@ function renderSettingsModal(ctx) {
       <div class="event-card">
         <div class="row-between">
           <div>
-            <div style="font-weight:700;font-size:13.5px">Phiên bản ứng dụng: v1.2.0</div>
-            <div class="muted">Đã có Quét hóa đơn AI (Gemini Vision)</div>
+            <div style="font-weight:700;font-size:13.5px">Phiên bản ứng dụng: v1.2.1</div>
+            <div class="muted">Quét hóa đơn AI tự chuyển model khi quá tải</div>
           </div>
           <button class="btn xs primary" data-action="check-app-update">🔄 Cập nhật</button>
         </div>
@@ -725,7 +725,7 @@ function renderScanReceiptModal(ctx, modal) {
         ${modal.previewUrl ? `<img src="${modal.previewUrl}" class="scan-thumb" style="width:96px;height:124px" alt="Ảnh hóa đơn" />` : ''}
         <div class="spinner"></div>
         <div style="font-weight:700;font-size:15px">Đang đọc hóa đơn bằng Gemini AI...</div>
-        <div class="muted">Tự động tách tên món, số tiền và phân loại danh mục (khoảng 2–4 giây)</div>
+        <div class="muted">${escapeHTML(modal.statusText || 'Tự động tách tên món, số tiền và phân loại danh mục (2–4 giây)')}</div>
       </div>
     `;
   }
@@ -854,7 +854,16 @@ function renderScanReceiptModal(ctx, modal) {
     <div style="display:flex;flex-direction:column;gap:12px">
       ${
         modal.error
-          ? `<div class="scan-warn-pill" style="background:var(--expense-soft);color:var(--expense)">⚠️ ${escapeHTML(modal.error)}</div>`
+          ? `
+            <div class="scan-warn-pill" style="background:var(--expense-soft);color:var(--expense)">
+              <div>⚠️ ${escapeHTML(modal.error)}</div>
+              ${
+                modal.lastCompressed
+                  ? `<button type="button" class="btn xs primary full mt-8" data-action="scan-retry-last">🔄 Thử quét lại ảnh vừa chụp</button>`
+                  : ''
+              }
+            </div>
+          `
           : ''
       }
       <div class="scan-capture-grid">
