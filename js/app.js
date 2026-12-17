@@ -19,6 +19,17 @@ import { renderCalendarView } from './views/calendar.js';
 import { renderReportsView } from './views/reports.js';
 import { renderPlanView } from './views/plan.js';
 import { renderModal } from './views/modals.js';
+import {
+  getSavedApiKey,
+  saveApiKey,
+  getSavedModel,
+  saveModel,
+  compressReceiptImage,
+  scanReceiptWithGemini,
+  buildTransactionsFromScan,
+} from './receipt.js';
+
+export const APP_VERSION = '1.2.0';
 
 const store = new Store();
 const today = todayISO();
@@ -106,6 +117,9 @@ function renderHeader() {
     <header class="app-header">
       ${leftHTML}
       <div class="header-actions">
+        <button class="icon-btn" data-action="open-scan-receipt" title="Chụp / Quét hóa đơn AI">
+          ${icon('camera', 18)}
+        </button>
         <button class="icon-btn" data-action="toggle-theme" title="Chuyển chế độ Sáng / Tối">
           ${icon(isDark ? 'sun' : 'moon', 18)}
         </button>
@@ -597,9 +611,84 @@ document.addEventListener('click', (e) => {
       }
       break;
 
+    case 'check-app-update':
+      forceCheckAppUpdate();
+      break;
+
     case 'close-modal':
       ui.modal = null;
       render();
+      break;
+
+    // Receipt Scanner Actions
+    case 'open-scan-receipt':
+      ui.modal = { type: 'scan-receipt', step: getSavedApiKey() ? 'pick' : 'setup-key' };
+      render();
+      break;
+
+    case 'scan-change-key':
+      if (ui.modal?.type === 'scan-receipt') {
+        ui.modal.step = 'setup-key';
+        render();
+      }
+      break;
+
+    case 'scan-retake':
+      ui.modal = { type: 'scan-receipt', step: 'pick' };
+      render();
+      break;
+
+    case 'scan-mode':
+      if (ui.modal?.type === 'scan-receipt') {
+        ui.modal.saveMode = target.dataset.val;
+        render();
+      }
+      break;
+
+    case 'scan-del-item':
+      if (ui.modal?.type === 'scan-receipt' && ui.modal.scan) {
+        const idx = Number(target.dataset.idx);
+        ui.modal.scan.items.splice(idx, 1);
+        render();
+      }
+      break;
+
+    case 'scan-add-item':
+      if (ui.modal?.type === 'scan-receipt' && ui.modal.scan) {
+        const fallbackCat = ui.modal.scan.transactionType === 'income' ? 'cat_inc_other' : 'cat_exp_other';
+        ui.modal.scan.items.push({
+          id: `ritem_${Date.now()}`,
+          checked: true,
+          name: '',
+          quantity: 1,
+          amount: 0,
+          categoryId: fallbackCat,
+        });
+        render();
+      }
+      break;
+
+    case 'scan-commit':
+      if (ui.modal?.type === 'scan-receipt' && ui.modal.scan) {
+        const mode = ui.modal.saveMode || 'group_category';
+        const evLink = document.getElementById('scan-event-link')?.value || '';
+        const [eventId, eventOccurrenceKey] = evLink ? evLink.split('|') : ['', ''];
+        const payloads = buildTransactionsFromScan(ui.modal.scan, mode, {
+          eventId: eventId || null,
+          eventOccurrenceKey: eventOccurrenceKey || null,
+        });
+        if (payloads.length === 0) {
+          showToast('Vui lòng chọn ít nhất 1 mục có số tiền hợp lệ');
+          break;
+        }
+        for (const p of payloads) {
+          store.addTransaction(p);
+        }
+        const totalSaved = payloads.reduce((s, p) => s + p.amount, 0);
+        ui.modal = null;
+        render();
+        showToast(`Đã thêm ${payloads.length} giao dịch (${formatVND(totalSaved)}) từ hóa đơn`);
+      }
       break;
   }
 
@@ -618,11 +707,39 @@ document.addEventListener('input', (e) => {
     render();
   } else if (e.target.id === 'tx-amount-input') {
     updateAmountPreview(e.target.value);
+  } else if (ui.modal?.type === 'scan-receipt' && ui.modal.scan) {
+    const field = e.target.dataset.scanField;
+    if (field === 'merchant') ui.modal.scan.merchant = e.target.value;
+    else if (field === 'date') ui.modal.scan.date = e.target.value;
+    else if (e.target.dataset.scanItemName != null) {
+      const i = Number(e.target.dataset.scanItemName);
+      if (ui.modal.scan.items[i]) ui.modal.scan.items[i].name = e.target.value;
+    } else if (e.target.dataset.scanItemAmount != null) {
+      const i = Number(e.target.dataset.scanItemAmount);
+      if (ui.modal.scan.items[i]) {
+        ui.modal.scan.items[i].amount = parseAmountInput(e.target.value);
+      }
+    }
   }
 });
 
 document.addEventListener('change', (e) => {
-  if (e.target.id === 'settings-holidays') {
+  if (e.target.id === 'scan-file-camera' || e.target.id === 'scan-file-gallery') {
+    const file = e.target.files?.[0];
+    if (file) handleReceiptFileSelected(file);
+  } else if (ui.modal?.type === 'scan-receipt' && ui.modal.scan) {
+    if (e.target.dataset.scanItemCheck != null) {
+      const i = Number(e.target.dataset.scanItemCheck);
+      if (ui.modal.scan.items[i]) ui.modal.scan.items[i].checked = e.target.checked;
+      render();
+    } else if (e.target.dataset.scanItemCat != null) {
+      const i = Number(e.target.dataset.scanItemCat);
+      if (ui.modal.scan.items[i]) ui.modal.scan.items[i].categoryId = e.target.value;
+      render();
+    } else if (e.target.dataset.scanItemAmount != null || e.target.dataset.scanField === 'date') {
+      render();
+    }
+  } else if (e.target.id === 'settings-holidays') {
     store.updateSettings({ showDefaultHolidays: e.target.checked });
   } else if (e.target.id === 'toggle-daily-rem') {
     store.updateSettings({ dailyReminderEnabled: e.target.checked });
@@ -847,8 +964,64 @@ document.addEventListener('submit', (e) => {
     ui.modal = { type: 'settings' };
     render();
     showToast(`Đã thêm danh mục "${name}"`);
+  } else if (form.id === 'form-scan-apikey') {
+    const key = form.elements.apiKey.value.trim();
+    if (!key) {
+      showToast('Vui lòng dán Gemini API Key hợp lệ');
+      return;
+    }
+    saveApiKey(key);
+    saveModel(form.elements.model.value);
+    ui.modal = { type: 'scan-receipt', step: 'pick' };
+    render();
+    showToast('Đã lưu API Key — sẵn sàng chụp hóa đơn!');
+  } else if (form.id === 'form-settings-apikey') {
+    saveApiKey(form.elements.apiKey.value.trim());
+    saveModel(form.elements.model.value);
+    showToast(form.elements.apiKey.value.trim() ? 'Đã lưu cấu hình Gemini AI' : 'Đã xóa API Key khỏi thiết bị');
+    render();
   }
 });
+
+async function handleReceiptFileSelected(file) {
+  try {
+    const compressed = await compressReceiptImage(file);
+    ui.modal = {
+      type: 'scan-receipt',
+      step: 'scanning',
+      previewUrl: compressed.previewUrl,
+    };
+    render();
+
+    const scan = await scanReceiptWithGemini({
+      apiKey: getSavedApiKey(),
+      model: getSavedModel(),
+      base64: compressed.base64,
+      mimeType: compressed.mimeType,
+      categories: store.state.categories,
+      fallbackDate: todayISO(),
+    });
+
+    const distinctCats = new Set(scan.items.map((i) => i.categoryId)).size;
+    const defaultMode = scan.items.length <= 1 ? 'single' : distinctCats > 1 ? 'group_category' : 'split';
+
+    ui.modal = {
+      type: 'scan-receipt',
+      step: 'preview',
+      previewUrl: compressed.previewUrl,
+      scan,
+      saveMode: defaultMode,
+    };
+    render();
+  } catch (err) {
+    ui.modal = {
+      type: 'scan-receipt',
+      step: 'pick',
+      error: err?.message || 'Không thể đọc hóa đơn. Vui lòng thử lại.',
+    };
+    render();
+  }
+}
 
 function updateAmountPreview(raw) {
   const el = document.getElementById('tx-amount-preview');
@@ -870,11 +1043,39 @@ if (window.matchMedia) {
   });
 }
 
-// Register Service Worker for offline PWA capability
+// Register Service Worker for offline PWA capability & auto-reload when a new version activates
+let swReloading = false;
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (swReloading) return;
+    swReloading = true;
+    window.location.reload();
   });
+  window.addEventListener('load', () => {
+    navigator.serviceWorker
+      .register('./sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        reg.update().catch(() => {});
+      })
+      .catch(() => {});
+  });
+}
+
+async function forceCheckAppUpdate() {
+  showToast('Đang kiểm tra bản cập nhật mới...');
+  try {
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      for (const r of regs) await r.update();
+    }
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+    window.location.reload();
+  } catch {
+    window.location.reload();
+  }
 }
 
 // Boot

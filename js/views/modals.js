@@ -12,6 +12,12 @@ import {
 } from '../utils.js';
 import { solarISOToLunar, formatLunarFull, getOccurrencesInRange } from '../lunar.js';
 import { icon } from '../icons.js';
+import {
+  getSavedApiKey,
+  getSavedModel,
+  SUPPORTED_GEMINI_MODELS,
+  buildTransactionsFromScan,
+} from '../receipt.js';
 
 export function renderModal(ctx) {
   const { modal } = ctx.ui;
@@ -69,6 +75,10 @@ export function renderModal(ctx) {
       title = 'Thêm danh mục mới';
       body = renderCategoryAddForm();
       break;
+    case 'scan-receipt':
+      title = '📷 Quét hóa đơn AI';
+      body = renderScanReceiptModal(ctx, modal);
+      break;
     default:
       return '';
   }
@@ -113,6 +123,11 @@ function renderTxForm(ctx, modal) {
   const linkedChecklistId = modal.checklistItemId !== undefined ? modal.checklistItemId : existing?.checklistItemId || '';
 
   return `
+    ${
+      !existing
+        ? `<button type="button" class="scan-entry-btn" data-action="open-scan-receipt">${icon('camera', 18)} Chụp / Quét hóa đơn tự động (AI)</button>`
+        : ''
+    }
     <form id="form-tx" data-tx-id="${escapeHTML(existing?.id || '')}">
       <div class="segmented" style="margin-bottom:12px">
         <button type="button" class="${txType === 'expense' ? 'active' : ''}" data-action="tx-modal-type" data-val="expense">Chi tiêu</button>
@@ -586,6 +601,23 @@ function renderSettingsModal(ctx) {
       </div>
 
       <div class="event-card">
+        <div style="font-weight:700;font-size:14px">📷 Quét hóa đơn AI (Gemini Vision)</div>
+        <div class="muted">API Key lưu riêng trên thiết bị của bạn, không nằm trong file sao lưu JSON.</div>
+        <form id="form-settings-apikey" style="display:flex;flex-direction:column;gap:8px">
+          <input type="password" name="apiKey" class="input" placeholder="Dán Gemini API Key (AIza...)" value="${escapeHTML(getSavedApiKey())}" autocomplete="off" />
+          <select name="model" class="input">
+            ${SUPPORTED_GEMINI_MODELS.map(
+              (m) => `<option value="${escapeHTML(m.id)}" ${getSavedModel() === m.id ? 'selected' : ''}>${escapeHTML(m.label)}</option>`
+            ).join('')}
+          </select>
+          <div class="row-gap">
+            <button type="submit" class="btn primary sm" style="flex:1">Lưu cấu hình AI</button>
+            <a class="btn soft sm" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Lấy Key miễn phí ↗</a>
+          </div>
+        </form>
+      </div>
+
+      <div class="event-card">
         <div style="font-weight:700;font-size:14px">📊 Xuất Excel / CSV & Sao lưu dữ liệu</div>
         <div class="form-row">
           <button class="btn soft sm" data-action="export-csv" data-scope="month">${icon('download', 15)} CSV Tháng ${ym.slice(5)}</button>
@@ -605,6 +637,16 @@ function renderSettingsModal(ctx) {
         <div class="form-row">
           <button class="btn soft sm" data-action="load-sample">✨ Nạp dữ liệu mẫu</button>
           <button class="btn danger sm" data-action="reset-all">${icon('trash', 15)} Xóa toàn bộ</button>
+        </div>
+      </div>
+
+      <div class="event-card">
+        <div class="row-between">
+          <div>
+            <div style="font-weight:700;font-size:13.5px">Phiên bản ứng dụng: v1.2.0</div>
+            <div class="muted">Đã có Quét hóa đơn AI (Gemini Vision)</div>
+          </div>
+          <button class="btn xs primary" data-action="check-app-update">🔄 Cập nhật</button>
         </div>
       </div>
     </div>
@@ -637,5 +679,205 @@ function renderCategoryAddForm() {
       </div>
       <button type="submit" class="btn primary full mt-8">Thêm danh mục</button>
     </form>
+  `;
+}
+
+function renderScanReceiptModal(ctx, modal) {
+  const { store } = ctx;
+  const apiKey = getSavedApiKey();
+
+  // Step 1: API Key Onboarding (shown if key not configured or user clicked "Đổi API Key")
+  if (!apiKey || modal.step === 'setup-key') {
+    return `
+      <div class="event-card">
+        <div style="font-weight:700;font-size:14.5px">🔑 Thiết lập Gemini API Key miễn phí (1 lần duy nhất)</div>
+        <ol class="muted" style="margin:6px 0 10px;padding-left:18px;line-height:1.6">
+          <li>Bấm nút mở <strong>Google AI Studio</strong> bên dưới và đăng nhập Gmail.</li>
+          <li>Bấm <strong>Create API key</strong> rồi copy mã bắt đầu bằng <code>AIza...</code></li>
+          <li>Dán vào ô dưới đây (chỉ lưu riêng tư trên điện thoại của bạn).</li>
+        </ol>
+        <a class="btn soft sm full" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="margin-bottom:10px">
+          Mở Google AI Studio lấy API Key miễn phí ↗
+        </a>
+        <form id="form-scan-apikey">
+          <div class="form-group">
+            <label class="form-label">Gemini API Key *</label>
+            <input type="password" name="apiKey" class="input" required placeholder="Dán mã AIza... vào đây" value="${escapeHTML(apiKey)}" autocomplete="off" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Model nhận diện</label>
+            <select name="model" class="input">
+              ${SUPPORTED_GEMINI_MODELS.map(
+                (m) => `<option value="${escapeHTML(m.id)}" ${getSavedModel() === m.id ? 'selected' : ''}>${escapeHTML(m.label)}</option>`
+              ).join('')}
+            </select>
+          </div>
+          <button type="submit" class="btn primary full">Lưu Key & Bắt đầu quét</button>
+        </form>
+      </div>
+    `;
+  }
+
+  // Step 2: Loading / Analyzing receipt photo
+  if (modal.step === 'scanning') {
+    return `
+      <div class="scan-loading">
+        ${modal.previewUrl ? `<img src="${modal.previewUrl}" class="scan-thumb" style="width:96px;height:124px" alt="Ảnh hóa đơn" />` : ''}
+        <div class="spinner"></div>
+        <div style="font-weight:700;font-size:15px">Đang đọc hóa đơn bằng Gemini AI...</div>
+        <div class="muted">Tự động tách tên món, số tiền và phân loại danh mục (khoảng 2–4 giây)</div>
+      </div>
+    `;
+  }
+
+  // Step 3: Interactive Preview & 3-Mode Save Editor
+  if (modal.step === 'preview' && modal.scan) {
+    const scan = modal.scan;
+    const mode = modal.saveMode || 'group_category'; // 'split' | 'group_category' | 'single'
+    const cats = store.getSelectableCategories(scan.transactionType);
+    const lunar = solarISOToLunar(scan.date || todayISO());
+    const checkedItems = scan.items.filter((i) => i.checked && i.amount > 0);
+    const selectedTotal = checkedItems.reduce((s, i) => s + i.amount, 0);
+    const plannedTxs = buildTransactionsFromScan(scan, mode);
+    const diff = scan.printedTotal > 0 ? selectedTotal - scan.printedTotal : 0;
+
+    // Upcoming user events for optional event linking
+    const today = todayISO();
+    const nearOccs = getOccurrencesInRange(store.state.calendarEvents, addDaysISO(today, -7), addDaysISO(today, 30), {
+      includeDefaultHolidays: false,
+      referenceISO: today,
+    });
+
+    const summaryPreview =
+      mode === 'group_category'
+        ? plannedTxs
+            .map((t) => `${store.getCategory(t.categoryId).icon} ${store.getCategory(t.categoryId).name}: ${formatVND(t.amount, { compact: true })}`)
+            .join(' • ')
+        : mode === 'split'
+        ? `Sẽ tạo ${plannedTxs.length} giao dịch riêng lẻ (mỗi món 1 dòng)`
+        : `Sẽ lưu thành 1 giao dịch tổng ${formatVND(selectedTotal)}`;
+
+    return `
+      <div class="scan-thumb-bar">
+        ${modal.previewUrl ? `<img src="${modal.previewUrl}" class="scan-thumb" alt="Ảnh hóa đơn" />` : ''}
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:700;font-size:14px">${escapeHTML(scan.merchant || 'Hóa đơn vừa quét')}</div>
+          <div class="muted num">Tổng trên bill: <strong>${formatVND(scan.printedTotal)}</strong> • ${scan.items.length} mục</div>
+          <div class="row-gap mt-8">
+            <button type="button" class="btn xs soft" data-action="scan-retake">Chụp lại</button>
+          </div>
+        </div>
+      </div>
+
+      ${
+        Math.abs(diff) >= 1000
+          ? `<div class="scan-warn-pill num">⚠️ Tổng các mục đang chọn (${formatVND(selectedTotal)}) lệch ${formatVND(Math.abs(diff))} so với tổng in trên bill (${formatVND(scan.printedTotal)}). Bạn có thể sửa nhanh bên dưới.</div>`
+          : ''
+      }
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Cửa hàng / Nơi mua</label>
+          <input type="text" class="input scan-item-input" data-scan-field="merchant" value="${escapeHTML(scan.merchant)}" placeholder="WinMart, Quán phở..." />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Ngày (${formatLunarFull(lunar, false)})</label>
+          <input type="date" class="input scan-item-input" data-scan-field="date" value="${escapeHTML(scan.date)}" />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Cách lưu vào sổ chi tiêu</label>
+        <div class="segmented">
+          <button type="button" class="${mode === 'split' ? 'active' : ''}" data-action="scan-mode" data-val="split">Từng mục</button>
+          <button type="button" class="${mode === 'group_category' ? 'active' : ''}" data-action="scan-mode" data-val="group_category">Gom danh mục</button>
+          <button type="button" class="${mode === 'single' ? 'active' : ''}" data-action="scan-mode" data-val="single">1 giao dịch</button>
+        </div>
+      </div>
+
+      ${plannedTxs.length > 0 ? `<div class="scan-summary-pill">${escapeHTML(summaryPreview)}</div>` : ''}
+
+      <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px">
+        ${scan.items
+          .map(
+            (item, idx) => `
+              <div class="scan-item-card ${item.checked ? '' : 'unchecked'}">
+                <div class="scan-item-top">
+                  <input type="checkbox" data-scan-item-check="${idx}" ${item.checked ? 'checked' : ''} />
+                  <input type="text" class="input scan-item-input" style="flex:1" data-scan-item-name="${idx}" value="${escapeHTML(item.name)}" placeholder="Tên món" />
+                  <button type="button" class="icon-btn ghost" style="width:28px;height:28px" data-action="scan-del-item" data-idx="${idx}" title="Xóa dòng">${icon('x', 14)}</button>
+                </div>
+                <div class="form-row">
+                  <input type="text" class="input scan-item-input num" data-scan-item-amount="${idx}" value="${item.amount}" placeholder="Số tiền (50k)" />
+                  <select class="input scan-item-input" data-scan-item-cat="${idx}">
+                    ${cats
+                      .map(
+                        (c) => `<option value="${escapeHTML(c.id)}" ${c.id === item.categoryId ? 'selected' : ''}>${c.icon} ${escapeHTML(c.name)}</option>`
+                      )
+                      .join('')}
+                  </select>
+                </div>
+              </div>
+            `
+          )
+          .join('')}
+      </div>
+
+      <button type="button" class="btn xs soft full" data-action="scan-add-item" style="margin-bottom:12px">+ Thêm mục thủ công</button>
+
+      ${
+        nearOccs.length > 0
+          ? `
+            <div class="form-group">
+              <label class="form-label">Gắn tất cả với Dịp Lễ / Giỗ (tùy chọn)</label>
+              <select id="scan-event-link" class="input">
+                <option value="">— Không gắn sự kiện —</option>
+                ${nearOccs
+                  .map(
+                    (o) => `<option value="${escapeHTML(`${o.event.id}|${o.occurrenceKey}`)}">🕯️ ${escapeHTML(o.event.title)} (${formatLunarFull(o.lunar, false)})</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+          `
+          : ''
+      }
+
+      <button type="button" class="btn primary full" data-action="scan-commit" ${plannedTxs.length === 0 ? 'disabled' : ''}>
+        Lưu ${plannedTxs.length} giao dịch (${formatVND(selectedTotal)})
+      </button>
+    `;
+  }
+
+  // Default Step: Capture or Pick Receipt Photo
+  return `
+    <div style="display:flex;flex-direction:column;gap:12px">
+      ${
+        modal.error
+          ? `<div class="scan-warn-pill" style="background:var(--expense-soft);color:var(--expense)">⚠️ ${escapeHTML(modal.error)}</div>`
+          : ''
+      }
+      <div class="scan-capture-grid">
+        <label class="scan-pick-card primary-pick">
+          ${icon('camera', 30)}
+          <span>Chụp ảnh hóa đơn</span>
+          <span class="muted" style="font-weight:500">Mở camera sau</span>
+          <input type="file" id="scan-file-camera" accept="image/*" capture="environment" />
+        </label>
+        <label class="scan-pick-card">
+          ${icon('image', 30)}
+          <span>Chọn ảnh có sẵn</span>
+          <span class="muted" style="font-weight:500">Bill siêu thị / CK</span>
+          <input type="file" id="scan-file-gallery" accept="image/*" />
+        </label>
+      </div>
+      <div class="event-card" style="padding:10px 12px">
+        <div class="row-between">
+          <span class="muted">Đang dùng: <strong>${escapeHTML(getSavedModel())}</strong></span>
+          <button type="button" class="btn xs soft" data-action="scan-change-key">Đổi API Key</button>
+        </div>
+        <div class="muted" style="font-size:12px">Hỗ trợ hóa đơn siêu thị, bill quán ăn, biên lai viết tay và ảnh chụp chuyển khoản ngân hàng / MoMo.</div>
+      </div>
+    </div>
   `;
 }

@@ -18,7 +18,13 @@
   <script type="module">
     import { parseAmountInput, formatVND, generateICS } from '../js/utils.js';
     import { solarToLunar, lunarToSolar, matchEventOnDate, getOccurrencesInRange } from '../js/lunar.js';
-    import { Store } from '../js/store.js';
+    import { Store, DEFAULT_CATEGORIES } from '../js/store.js';
+    import {
+      extractInteractionText,
+      normalizeReceiptResult,
+      buildTransactionsFromScan,
+      scanReceiptWithGemini,
+    } from '../js/receipt.js';
 
     class MemoryStorage {
       constructor() { this.map = new Map(); }
@@ -28,10 +34,20 @@
     }
 
     const results = [];
+    const asyncTests = [];
     function test(name, fn) {
       try {
-        fn();
-        results.push({ name, ok: true });
+        const out = fn();
+        if (out && typeof out.then === 'function') {
+          asyncTests.push(
+            out.then(
+              () => results.push({ name, ok: true }),
+              (err) => results.push({ name, ok: false, error: err.message })
+            )
+          );
+        } else {
+          results.push({ name, ok: true });
+        }
       } catch (err) {
         results.push({ name, ok: false, error: err.message });
       }
@@ -206,7 +222,110 @@
       assert(ics.includes('BEGIN:VEVENT') && ics.includes('DTSTART;VALUE=DATE:20261219') && ics.includes('TRIGGER:-P3DT0H0M0S'));
     });
 
-    // Render results
+    // 10. Receipt Interactions API response parsing & 3-mode transaction builder
+    test('Receipt parser handles 2026-05-20 steps schema and builds split / group_category / single txs', () => {
+      const mockResp = {
+        steps: [
+          { type: 'thought', summary: 'Reading receipt' },
+          {
+            type: 'model_output',
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  merchant: 'WinMart',
+                  date: '2026-12-16',
+                  transaction_type: 'expense',
+                  total_amount: 280000,
+                  items: [
+                    { name: 'Thịt bò', quantity: 1, amount: 180000, category_id: 'cat_food' },
+                    { name: 'Rau cải', quantity: 2, amount: 35000, category_id: 'cat_food' },
+                    { name: 'Nước rửa chén', quantity: 1, amount: 65000, category_id: 'cat_shopping' },
+                    { name: 'Mục lạ', quantity: 1, amount: 10000, category_id: 'invalid_cat' },
+                  ],
+                }),
+              },
+            ],
+          },
+        ],
+      };
+      const text = extractInteractionText(mockResp);
+      const norm = normalizeReceiptResult(JSON.parse(text), DEFAULT_CATEGORIES, '2026-12-16');
+      assertEq(norm.items.length, 4);
+      assertEq(norm.items[3].categoryId, 'cat_exp_other', 'Invalid category falls back to cat_exp_other');
+      // Uncheck 4th item
+      norm.items[3].checked = false;
+
+      const splitTxs = buildTransactionsFromScan(norm, 'split');
+      assertEq(splitTxs.length, 3);
+      assertEq(splitTxs[0].amount, 180000);
+
+      const groupedTxs = buildTransactionsFromScan(norm, 'group_category', { eventId: 'ev_1', eventOccurrenceKey: '2026' });
+      assertEq(groupedTxs.length, 2, 'Groups 2 food items + 1 shopping item into 2 txs');
+      assertEq(groupedTxs[0].categoryId, 'cat_food');
+      assertEq(groupedTxs[0].amount, 215000);
+      assertEq(groupedTxs[0].eventId, 'ev_1');
+      assertEq(groupedTxs[1].categoryId, 'cat_shopping');
+      assertEq(groupedTxs[1].amount, 65000);
+
+      const singleTxs = buildTransactionsFromScan(norm, 'single');
+      assertEq(singleTxs.length, 1);
+      assertEq(singleTxs[0].amount, 280000);
+      assertEq(singleTxs[0].categoryId, 'cat_food', 'Dominant category is cat_food (215k > 65k)');
+    });
+
+    // 11. scanReceiptWithGemini sends exact Gemini v1/interactions headers, model & schema
+    test('scanReceiptWithGemini calls v1/interactions with Api-Revision: 2026-05-20 and gemini-4-hydrogen', async () => {
+      let capturedUrl = '';
+      let capturedOpts = null;
+      const fakeFetch = async (url, opts) => {
+        capturedUrl = url;
+        capturedOpts = opts;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            steps: [
+              {
+                type: 'model_output',
+                content: [
+                  {
+                    type: 'text',
+                    text: JSON.stringify({
+                      merchant: 'Highlands Coffee',
+                      date: '2026-12-16',
+                      transaction_type: 'expense',
+                      total_amount: 55000,
+                      items: [{ name: 'Phin sữa đá', quantity: 1, amount: 55000, category_id: 'cat_food' }],
+                    }),
+                  },
+                ],
+              },
+            ],
+          }),
+        };
+      };
+      const res = await scanReceiptWithGemini({
+        apiKey: 'AIzaTestKey123',
+        base64: 'AAAA',
+        mimeType: 'image/jpeg',
+        categories: DEFAULT_CATEGORIES,
+        fallbackDate: '2026-12-16',
+        fetchImpl: fakeFetch,
+      });
+      assertEq(capturedUrl, 'https://generativelanguage.googleapis.com/v1/interactions');
+      assertEq(capturedOpts.headers['x-goog-api-key'], 'AIzaTestKey123');
+      assertEq(capturedOpts.headers['Api-Revision'], '2026-05-20');
+      const sentBody = JSON.parse(capturedOpts.body);
+      assertEq(sentBody.model, 'gemini-4-hydrogen');
+      assertEq(sentBody.store, false);
+      assertEq(sentBody.response_format.mime_type, 'application/json');
+      assertEq(res.merchant, 'Highlands Coffee');
+      assertEq(res.items[0].amount, 55000);
+    });
+
+    // Render results after async tests settle
+    await Promise.all(asyncTests);
     const passed = results.filter((r) => r.ok).length;
     const failed = results.length - passed;
     document.getElementById('summary').innerHTML =
